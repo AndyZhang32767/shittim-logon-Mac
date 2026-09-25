@@ -33,6 +33,12 @@
 #include <string>
 #include <vector>
 
+// The paths below are narrow, and this is where "narrow means UTF-8" is written down.
+// It used to be written down *here*, in a private widen() -- which is how the project
+// ended up with one half of itself believing it and the other half opening the same
+// path with fopen. See pathio.h and R62.
+#include "pathio.h"
+
 #pragma comment(lib, "windowscodecs.lib")
 #pragma comment(lib, "ole32.lib")
 
@@ -72,13 +78,7 @@ inline IWICImagingFactory* factory() {
     return f;
 }
 
-inline std::wstring widen(const std::string& s) {
-    if (s.empty()) return {};
-    int n = MultiByteToWideChar(CP_UTF8, 0, s.c_str(), (int)s.size(), nullptr, 0);
-    std::wstring w(n, L'\0');
-    MultiByteToWideChar(CP_UTF8, 0, s.c_str(), (int)s.size(), &w[0], n);
-    return w;
-}
+inline std::wstring widen(const std::string& s) { return sl::widenUtf8(s); }
 
 template <class T> struct Released {
     T* p = nullptr;

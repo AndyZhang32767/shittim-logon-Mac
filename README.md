@@ -99,12 +99,18 @@ The wallpaper is the room with the characters removed, because the overlay draws
 live on top. Bake them in as well and one of them sits at a desk while another walks
 into the foreground at the same time.
 
-A Spine skeleton has no "this slot is furniture" flag. `adapter/scene.h` classifies
-slots by attachment-name convention and by draw-order range. That classification was
-written against one export and was wrong three times as more arrived: a convention that
-held for slots A–F and not G, a rule that matched a character's slot as furniture, and
-a prefix style only one export used. Each version was correct for every export
-available when it was written.
+A Spine skeleton has no "this slot is furniture" flag. `adapter/scene.h` started out
+classifying slots by attachment-name convention and by draw-order range, and that was
+wrong four times as more exports arrived: a convention that held for slots A–F and not
+G, a rule that matched a character's slot as furniture, a prefix style only one export
+used, and two hair ribbons whose names said nothing about whose they were. Each version
+was correct for every export available when it was written.
+
+The rule it ends on is not about names. A ribbon on somebody's head hangs off a bone on
+their head, so a slot whose bone descends from a bone a character slot is bound to is
+part of that character. Shadows and glows are the other direction: they are bound to
+the bone the character hangs off, not to anything below it, and they leave with her.
+Names still seed the partition; the skeleton's hierarchy decides it.
 
 ### Knowing a person is there
 
@@ -116,13 +122,17 @@ is the input desktop coming back, which happens when a person dismisses it. Inpu
 the secure desktop is visible through `GetLastInputInfo`: measured, one keystroke and
 the wake fired 12 ms later.
 
-Movement is not arrival, and separating the two is most of the work. The OS's own
-lock screen is dismissed by a click, a key or a swipe -- never by the pointer crossing
-it -- and `GetLastInputInfo` reports that input happened without saying what it was.
-The discriminator is the cursor's position, and one sample of it is not enough: the
-timestamp has to be read *before* the position or a movement landing between the two
-calls reads as a click, input within 150 ms of the pointer's last pixel change belongs
-to that movement, and what survives both still has to hold still to count.
+Movement is not arrival. The OS's own lock screen is dismissed by a click, a key or a
+swipe -- never by the pointer crossing it -- and `GetLastInputInfo` reports that input
+happened without saying what it was. Inferring a click from it, by sampling the input
+timestamp and the cursor and asking whether the pointer had moved, was built twice and
+reported wrong twice: a pointer crossing the screen still woke the sequence.
+
+What replaced it reads raw input. A `RIDEV_INPUTSINK` registration delivers keyboard
+and mouse arrivals to a window that never has focus, only the down edge is looked at,
+and the key state is wiped the moment presence is established. A window changing --
+the lock screen giving way, the input desktop coming back -- is not evidence on its
+own either: every route to the wake is gated on a press.
 
 Biometrics are unsolved. A fingerprint or a face produces no input, so every
 input-shaped trigger misses it. The only signal that sees one is the credential
@@ -148,9 +158,14 @@ A check that the thing being checked can satisfy on its own is not a check.
 adapter/
   scene.h            the camera, and slot classification for drawing a room
                      without its characters
-  scenes.h           the scene table and config format (placeholder table — see below)
+  scenes.h           the scene table, the config format and its settings
+                     (placeholder table — see below)
+  subtitle.h         where the subtitle panel goes and how big its text is, as
+                     fractions of the screen's height
   raster.h           a small software rasteriser for Spine render commands
   image.h            PNG in and out
+  pathio.h           a narrow string is UTF-8: the command line, and back to wide
+  spine_io.h         spine's own file reads, made to agree with that
   render_still.cpp   the worked example: skeleton in, PNG out
 ```
 

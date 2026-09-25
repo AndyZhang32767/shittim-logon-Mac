@@ -24,6 +24,9 @@
 #include <spine/Extension.h>
 #include <spine/SkeletonRenderer.h>
 
+#include "pathio.h"
+#include "spine_io.h"
+
 #include <cstdio>
 #include <cstring>
 #include <memory>
@@ -32,9 +35,11 @@
 
 using namespace sl;
 
-// spine-cpp requires the host to supply its allocator.
+// spine-cpp requires the host to supply its allocator -- and, here, its file reads.
+// WidePathExtension is the default one with _readFile widened from UTF-8; see
+// spine_io.h for why the vendored runtime is not patched instead.
 spine::SpineExtension *spine::getDefaultExtension() {
-    return new spine::DefaultSpineExtension();
+    return new sl::WidePathExtension();
 }
 
 namespace {
@@ -150,6 +155,17 @@ const char *argValue(int argc, char **argv, const char *flag, const char *fallba
 } // namespace
 
 int main(int argc, char **argv) {
+    // argv, re-read from the wide command line as UTF-8, before anything looks at it.
+    //
+    // What the CRT handed us was the wide command line converted to the process ANSI
+    // code page, and install.exe's `--assets` is an install directory somebody chose.
+    // On an English Windows every character of a Chinese folder name arrived here as
+    // '?'; on a Chinese one it arrived as GBK, which then failed in WIC rather than in
+    // fopen. Both showed up as nine scenes that would not render. See pathio.h.
+    const sl::Utf8Args utf8Args(argc, argv);
+    argc = utf8Args.argc();
+    argv = utf8Args.argv();
+
     // --list-scenes prints the table and exits. It exists so that
     // lab\Bake-SceneStills.ps1 does not have to keep its own copy of the scene list:
     // it kept one, it went stale after the C++ table was corrected, and the stills it
@@ -259,7 +275,14 @@ int main(int argc, char **argv) {
         scene::Viewport sceneVp = scene::roomViewport(width, height);
         if (probe) {
             std::printf("[4b] slot classification\n");
-            scene::describeClassification(skeleton, std::printf, &sceneVp, width, height);
+            // The companion animation by name, so the probe can show which slots it
+            // moves -- which is how the subtitle decides whose line it is drawing.
+            // Empty when the scene has no companion, and then the probe shows one
+            // person, which is the truth about seven of the nine scenes.
+            char compAnim[24] = "";
+            if (compN) std::snprintf(compAnim, sizeof(compAnim), "Idle_%02d", compN);
+            scene::describeClassification(skeleton, std::printf, &sceneVp, width, height,
+                                          compAnim);
         }
 
         std::printf("[5] rasterising %d x %d\n", width, height);
