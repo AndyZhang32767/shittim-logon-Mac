@@ -71,11 +71,8 @@ mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources/SettingsPreviews"
 for preview in "$here/resources/settings/"*.png; do
     [[ -f "$preview" ]] && cp "$preview" "$app/Contents/Resources/SettingsPreviews/"
 done
-# Prefer a locally supplied original icon; public builds use the fork icon.
+# Use the same original icon in local builds and release packages.
 icon_source="$root/resources/AppIcon.png"
-if [[ -f "$root/resources/original-local/config-1.png" ]]; then
-    icon_source="$root/resources/original-local/config-1.png"
-fi
 # Build the icon using macOS system tools.
 iconset="$here/build/AppIcon.iconset"
 mkdir -p "$iconset"

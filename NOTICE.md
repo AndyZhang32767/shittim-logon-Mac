@@ -22,6 +22,6 @@ MIT 不覆盖下列第三方组件、游戏素材或 Windows 发行程序，也�
 
 锁屏方案参考 WallpaperMachine；私有协议桥接参考 [kageroumado/phosphene](https://github.com/kageroumado/phosphene)。这些参考不意味着其作者参与或认可本项目。具体第三方代码以文件内声明及其许可为准。
 
-`macos/resources/AppIcon.png` 是本 fork 使用图像生成工具制作的原创应用图标，不包含提取的游戏素材；其提示词和生成方式见同目录说明。
+`macos/resources/AppIcon.ico` 与 `AppIcon.png` 来自用户提供的原版 `config.exe` 内嵌图标，作为本 fork 的应用图标随源码与应用包保留。图标权利归原权利人，不将其声明为本 fork 原创作品或 MIT 授权内容；提取来源与校验值见 [图标来源说明](macos/resources/README.md)。
 
 本项目与任何游戏开发商、发行商或素材权利人无关联，未获其背书。涉及来源或权利问题，请通过本 fork 的 GitHub Issues 联系维护者。

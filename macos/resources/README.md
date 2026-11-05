@@ -1,7 +1,9 @@
 # 应用图标
 
-`AppIcon.png` 使用内置 imagegen 生成，已选定为 Shittim Logon Mac 应用图标。构建脚本使用系统 `sips` 生成各尺寸图像，再通过 `iconutil` 转换为 `.icns`；生成文件不提交到 Git。
+`AppIcon.ico` 从用户提供的 Windows 原版 `config.exe` 的 `RT_GROUP_ICON` / `RT_ICON` 资源中提取，保留 16、32、48、64、128、256 像素六种尺寸。`AppIcon.png` 是其中最大 256 × 256 图层的无损导出，用于 macOS 图标转换。
 
-提示词：macOS application icon, midnight blue rounded square, original luminous cyan hollow triangle floating above a glass tablet, delicate orbital halo and triangular particles, abstract nighttime classroom, frosted glass, crisp small-size silhouette, transparent outside tile, no text, no watermark, no existing game or Apple logo.
+来源文件 SHA-256：`947bf41fef546e048d972d56d4cd99812980bd61744433f128e959e35e215246`。原 exe 不随仓库或 Release 分发。
 
-本地可在 `original-local/config-1.png` 放置有权使用的原版图标；构建时优先使用它。此目录被 Git 忽略，不随公开源码分发。当前提取的 `config-1.ico` 保留原始 16、32、48、64、128、256 像素图层；原版最大尺寸为 256，不具备原生 1024 像素细节。
+本 fork 使用该原版图标替换此前生成的候选图标。图标属于原作品，其权利归原权利人；不将它声明为本 fork 原创作品，也不据上游源码 MIT 许可推定图标的许可。
+
+构建与 Release 打包统一使用 `AppIcon.png`，通过系统 `sips` 和 `iconutil` 生成 `.icns`。大于 256 像素的尺寸为缩放生成，不增加原生细节。

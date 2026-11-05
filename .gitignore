@@ -54,8 +54,8 @@ NOTICE.txt
 *.mov
 *.mp3
 
-# Original project icon generated for this fork
+# Selected application icon
 !macos/resources/AppIcon.png
 
-# Locally extracted original icon; not licensed for redistribution
+# Local extraction intermediates
 macos/resources/original-local/

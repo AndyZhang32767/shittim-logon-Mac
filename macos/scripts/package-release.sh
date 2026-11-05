@@ -17,8 +17,7 @@ name="shittim-logon-Mac-$version"
 git archive --format=zip --prefix="$name/" HEAD > "$out/$name-source.zip"
 git archive --format=tar --prefix="$name/" HEAD | gzip -n > "$out/$name-source.tar.gz"
 ditto "$app" "$stage/ShittimLockScreen.app"
-# Public packages always use the distributable fork icon, even if the local
-# application was built with an extracted reference icon.
+# Rebuild the selected original icon from the committed source image.
 iconset="$stage/AppIcon.iconset"
 mkdir -p "$iconset"
 for size in 16 32 128 256 512; do
