@@ -1,0 +1,29 @@
+#!/bin/bash
+# Package committed sources and the built app; never package the local assets tree.
+set -euo pipefail
+root="$(cd "$(dirname "$0")/../.." && pwd)"
+cd "$root"
+version="${1:?usage: package-release.sh VERSION}"
+if [[ ! "$version" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]]; then
+    echo "invalid version" >&2; exit 1
+fi
+app="macos/lockscreen/build/ShittimLockScreen.app"
+codesign --verify --deep --strict "$app"
+out="$root/release/$version"
+mkdir -p "$out"
+stage="$(mktemp -d /tmp/shittim-release.XXXXXX)"
+trap 'rm -rf "$stage"' EXIT
+name="shittim-logon-Mac-$version"
+git archive --format=zip --prefix="$name/" HEAD > "$out/$name-source.zip"
+git archive --format=tar --prefix="$name/" HEAD | gzip -n > "$out/$name-source.tar.gz"
+ditto "$app" "$stage/ShittimLockScreen.app"
+# Preview images may come from a private local asset set.
+rm -rf "$stage/ShittimLockScreen.app/Contents/Resources/SettingsPreviews"
+mkdir -p "$stage/ShittimLockScreen.app/Contents/Resources/Licenses"
+cp LICENSE NOTICE.md SPINE-LICENSE.txt "$stage/ShittimLockScreen.app/Contents/Resources/Licenses/"
+codesign --force --sign - --timestamp=none "$stage/ShittimLockScreen.app"
+codesign --verify --deep --strict "$stage/ShittimLockScreen.app"
+ditto -c -k --sequesterRsrc --keepParent "$stage/ShittimLockScreen.app" "$out/$name-arm64.app.zip"
+cp README.md "$out/README.md"
+(cd "$out" && shasum -a 256 ./*.zip ./*.tar.gz > SHA256SUMS.txt)
+echo "Packages: $out"

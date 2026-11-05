@@ -1,184 +1,209 @@
-# shittim-logon
+# Shittim Logon · macOS
 
-Replacing the Windows 11 logon screen with a live-rendered Spine scene.
+项目主页：[AndyZhang32767/shittim-logon-Mac](https://github.com/AndyZhang32767/shittim-logon-Mac)。问题反馈请提交到本 fork 的 [Issues](https://github.com/AndyZhang32767/shittim-logon-Mac/issues)。
 
-**This repository is the concept and the adapter. It is not the product and it will
-not build.** There are no game assets in it, no installer, and no Spine runtime. 
+基于 [helloyork/shittim-logon](https://github.com/helloyork/shittim-logon/tree/main) 的 macOS 移植 fork，使用 Spine 与 Metal 实时渲染场景，提供菜单栏应用、场景预览、屏保和实验性的锁屏墙纸扩展。
 
----
+上游面向 Windows 11，公开的是概念与适配器，而不是完整可构建的 Windows 产品。本 fork 复用其相机、场景分类、软件光栅化等逻辑，并实现 macOS 平台层；它不是上游的官方 macOS 发行版。
 
-## 中文说明
+## 当前状态
 
-这个仓库放的是**概念和适配器**，不是可运行的产物。
+- 已实现：Metal 实时渲染、9 个昼夜场景、角色动画、时钟与日期、原生设置窗口、场景自动选择，以及语音和背景音乐控制。
+- 已提供：`.saver` 屏保、ExtensionKit 墙纸扩展及启用、状态检查、恢复脚本。
+- 已验证：本地重新构建、签名检查、静帧输出、Metal 与软件渲染比对、扩展同源渲染器的窗口预览。
+- **尚未在本轮完成真实系统锁屏接管验证。构建与预览成功，不代表锁屏功能已通过验收。**
 
-- 仓库里**没有任何游戏资产**，也没有 Spine 运行时，
-  所以它**编译不起来**。
+最近一次本机验证中，`night_3` 预览以 2560 × 1440 输出运行约 105 FPS；960 × 540 的 Metal / 软件渲染平均通道误差约为 0.015/255。这些是单机结果，不是性能承诺。
 
-**如果你装了发行版，而登录屏出了问题：在登录屏上按 `Ctrl + Alt + F11`。**以临时禁用大部分功能。
+## 环境要求
 
----
+- macOS 26 或更高版本（锁屏宿主与扩展的最低构建目标）。
+- Apple Silicon；Spine 静态库需通过 `make -C macos spine` 本地生成。其他架构需要自行重建并验证。
+- 完整 Xcode，用于构建 ExtensionKit 扩展；基础渲染工具使用 Clang、Make 和 macOS SDK。
+- Python 3，用于锁屏配置脚本。
+- 与场景表匹配的 Spine 4.2 素材，以及相应的素材和第三方组件使用授权。
 
-## What it does
+公开源码与 Release 不包含游戏素材、音频、字体、原版 Windows 程序或反编译输出。请自行将有权使用的素材放入仓库根目录 `assets/`；现有本地工作副本可能已包含这些文件。Spine 运行时适用独立许可，详见 [NOTICE.md](NOTICE.md)。
 
-Windows draws the logon screen. This does not replace it — it draws *over* it, on the
-same desktop, underneath the password box.
+## 快速开始
 
-```mermaid
-flowchart TD
-    A["winlogon.exe<br/>owns the secure desktop"] --> B["LogonUI.exe<br/>draws the credential UI"]
-    B --> C["credential provider DLL<br/>in-process, contributes zero tiles"]
-    C -.->|"shared-memory signal"| E
-    A --> D["supervisor<br/>a service-run process on the interactive desktop"]
-    D -->|"CreateProcessAsUser with a token<br/>duplicated from winlogon"| E["overlay<br/>on WinSta0\\Winlogon"]
-    E --> F["DirectComposition visual<br/>WS_EX_NOREDIRECTIONBITMAP + WS_EX_TRANSPARENT"]
-    F --> G["Spine scene, clock, transition"]
+以下命令均从仓库根目录执行。
+
+### 1. 构建
+
+```sh
+# 首次构建：编译第三方运行时（静态库不提交）
+make -C macos spine
+
+# 静帧工具、屏保和渲染检查工具
+make -C macos
+
+# 锁屏扩展、菜单栏应用和实时预览程序
+./macos/lockscreen/scripts/build.sh
 ```
 
-Three constraints shape everything else.
+如缺少当前架构的 Spine 静态库，先执行：
 
-**The overlay runs on the secure desktop.** A normal process cannot draw there. The
-supervisor runs as SYSTEM, opens `winlogon.exe`, duplicates its token, and starts the
-overlay with `CreateProcessAsUser` against `WinSta0\Winlogon`. The overlay is therefore
-a separate process on a desktop that ordinary tools cannot attach to or screenshot.
-
-**It must never take input, and the obvious way of arranging that does not work.**
-The window is `WS_EX_TRANSPARENT | WS_EX_NOACTIVATE` and answers `WM_NCHITTEST` with
-`HTTRANSPARENT`, which is the documented arrangement for a click-through window. On a
-`WS_EX_NOREDIRECTIONBITMAP` window composed through DirectComposition, **it does not
-produce click-through.** Measured rather than reasoned about: the same click signs the
-machine in with the overlay moved aside and does nothing with it in place.
-
-Worse, `WindowFromPoint` reports that it *does* pass through. That reading is real and
-it is not the question the mouse asks, so a hit test is not evidence here — a real
-click is.
-
-What does work is a window region. `SetWindowRgn` clips the composed content and the
-input together, so a hole in it is a rectangle the OS owns completely. That is also the
-limit of it: **on this desktop, drawing and input cannot be separated.** Anything the
-overlay is allowed to draw over, it also swallows clicks on; anything it hands back for
-clicking, it cannot draw on. There is no arrangement of styles, alpha or hit-testing
-that gets both, and per-pixel alpha through `UpdateLayeredWindow` was measured
-swallowing clicks too, where the alpha is zero. Every design above this line follows
-from that one sentence.
-
-A logon screen that eats input is a machine its owner cannot get into, so the rescue
-hatch is not optional: `Ctrl + Alt + F11` takes it off the screen and leaves a marker
-that keeps it off.
-
-**The credential provider contributes nothing.** It is a real credential provider DLL,
-loaded in-process by LogonUI, and it returns zero tiles. It exists to notice that an
-enumeration round happened and raise a shared-memory signal. A provider that
-contributed a tile is a provider that can lock somebody out.
-
-## The parts that are hard
-
-### The seam
-
-The OS shows a wallpaper before the overlay composites, and again if the overlay goes
-away. If that wallpaper and the live render are not the same picture, the switch
-between them is visible.
-
-So the scene is rendered twice by two different renderers: ahead of time to a PNG by a
-software rasteriser (`adapter/raster.h`), and live in D3D11. Measured here, the two
-agree to **zero pixels of translation**, median difference 1/255 across the frame.
-
-Three things have to be shared rather than reimplemented on each side:
-
-- **The camera** (`adapter/scene.h`) — a uniform-cover projection. A 3:2 screen crops
-  differently from a 16:9 one and never stretches. A renderer that scales the axes
-  independently matches at one aspect ratio and is wrong at every other.
-- **The filename.** One function builds it. Three separate pieces of code have to name
-  the same file; when the third disagreed, the wrong room was flashed over the right
-  one with nothing in any log.
-- **The gain.** How bright a room settles is a property of the scene, not a flag on
-  either renderer.
-
-### Drawing the room without the people in it
-
-The wallpaper is the room with the characters removed, because the overlay draws them
-live on top. Bake them in as well and one of them sits at a desk while another walks
-into the foreground at the same time.
-
-A Spine skeleton has no "this slot is furniture" flag. `adapter/scene.h` started out
-classifying slots by attachment-name convention and by draw-order range, and that was
-wrong four times as more exports arrived: a convention that held for slots A–F and not
-G, a rule that matched a character's slot as furniture, a prefix style only one export
-used, and two hair ribbons whose names said nothing about whose they were. Each version
-was correct for every export available when it was written.
-
-The rule it ends on is not about names. A ribbon on somebody's head hangs off a bone on
-their head, so a slot whose bone descends from a bone a character slot is bound to is
-part of that character. Shadows and glows are the other direction: they are bound to
-the bone the character hangs off, not to anything below it, and they leave with her.
-Names still seed the partition; the skeleton's hierarchy decides it.
-
-### Knowing a person is there
-
-The animation plays when somebody arrives — not on a timer, not at boot.
-
-On Windows 11 a lock does not put a window on the desktop; it switches to a different
-desktop, so there is nothing to observe from where the overlay sits. What is observable
-is the input desktop coming back, which happens when a person dismisses it. Input on
-the secure desktop is visible through `GetLastInputInfo`: measured, one keystroke and
-the wake fired 12 ms later.
-
-Movement is not arrival. The OS's own lock screen is dismissed by a click, a key or a
-swipe -- never by the pointer crossing it -- and `GetLastInputInfo` reports that input
-happened without saying what it was. Inferring a click from it, by sampling the input
-timestamp and the cursor and asking whether the pointer had moved, was built twice and
-reported wrong twice: a pointer crossing the screen still woke the sequence.
-
-What replaced it reads raw input. A `RIDEV_INPUTSINK` registration delivers keyboard
-and mouse arrivals to a window that never has focus, only the down edge is looked at,
-and the key state is wiped the moment presence is established. A window changing --
-the lock screen giving way, the input desktop coming back -- is not evidence on its
-own either: every route to the wake is gated on a press.
-
-Biometrics are unsolved. A fingerprint or a face produces no input, so every
-input-shaped trigger misses it. The only signal that sees one is the credential
-provider's enumeration round, and that round also fires while the lock screen is still
-up with nobody there.
-
-### Measuring anything at all
-
-A logon screen cannot be screenshotted by ordinary tools, and DirectComposition content
-does not appear in a GDI grab. On the VM this was developed against, the console
-thumbnail channel returned frames days old — no error, at every requested size, so a
-"have the frames changed?" check certified them as fresh.
-
-What works is asking the renderer instead of the screen: the overlay reads back its own
-render target and encodes it. Full resolution, available the instant it draws, and it
-cannot be stale, because the process that wrote the file is the process that drew it.
-
-A check that the thing being checked can satisfy on its own is not a check.
-
-## What is in here
-
-```
-adapter/
-  scene.h            the camera, and slot classification for drawing a room
-                     without its characters
-  scenes.h           the scene table, the config format and its settings
-                     (placeholder table — see below)
-  subtitle.h         where the subtitle panel goes and how big its text is, as
-                     fractions of the screen's height
-  raster.h           a small software rasteriser for Spine render commands
-  image.h            PNG in and out
-  pathio.h           a narrow string is UTF-8: the command line, and back to wide
-  spine_io.h         spine's own file reads, made to agree with that
-  render_still.cpp   the worked example: skeleton in, PNG out
+```sh
+make -C macos spine
 ```
 
-## What is not in here
+主要产物：
 
-- **Any game asset.** No skeletons, no atlases, no textures, no fonts.
-- **The real scene table.** `adapter/scenes.h` carries the mechanism with a placeholder
-  table. The real rows name one game's animations and how they combine.
-- **The Spine runtime.** Third-party, separately licensed.
-- **The installer, the credential provider, and the overlay's Windows guts.**
-- **Screenshots.**
+| 路径 | 用途 |
+| --- | --- |
+| `macos/build/render_still` | 软件渲染单帧 PNG |
+| `macos/build/ShittimLogon.saver` | 屏保 bundle |
+| `macos/build/metal_check` | Metal 与软件渲染比对 |
+| `macos/build/render_clock` | 离屏输出场景、时钟与日期 |
+| `macos/lockscreen/build/ShittimLockScreen.app` | 菜单栏宿主应用，内含墙纸扩展与预览程序 |
 
-## Licence
+### 2. 先运行预览
 
-MIT, see `LICENSE`. That covers this project's own code and nothing else; see
-`NOTICE.md`.
+```sh
+./macos/lockscreen/build/ShittimLockScreen.app/Contents/MacOS/ShittimPreview \
+  night_3 --assets "$PWD/assets" --window 960x540 \
+  --seconds 2 --out /tmp/shittim-preview.png
+```
+
+该命令打开短时窗口并保存渲染结果，不修改系统墙纸配置。预览程序支持 `--assets`、`--window`、`--seconds` 和 `--out`；省略时长时默认短时运行。
+
+对照 Windows 原版的两个阶段（房间 → 前景角色、粒子与字幕）可用扩展同源预览：
+
+```sh
+bash macos/lockscreen/scripts/build-phase-preview.sh
+./macos/lockscreen/build/ShittimPhasePreview --root "$PWD" --scene night_5 \
+  --transition 7 --seconds 12 --capture-directory /tmp/shittim-phases
+```
+
+它不修改系统壁纸，也不绘制原生密码框。粒子逆向地址、参数、场景映射和字幕来源见 [移植依据](macos/lockscreen/docs/original-particles.md)。
+
+启动卡顿的定位、优化与测量范围见 [启动耗时排查](macos/lockscreen/docs/startup-profile.md)。
+
+启动菜单栏应用：
+
+```sh
+open ./macos/lockscreen/build/ShittimLockScreen.app
+```
+
+从菜单打开「设置…」（⌘,）或「实时预览」。设置按照原版配置程序的页面结构重写，包含场景、声音、显示与登录、系统、关于五个主栏目，以及时段编辑、字幕外观、高级设置、疑难解答四个详情页。可拖动 24 小时时段条、选择场景、为时段导入音乐，并调整字幕外观和帧率。详见[原版分析与移植说明](macos/lockscreen/docs/windows-config/README.md)。
+
+**请保留当前目录布局，并从构建目录运行应用。** 当前菜单栏应用通过相对位置查找项目脚本和 `assets/`，尚未打包为可独立移动到 `/Applications` 的发行版。
+
+### 3. 实验性锁屏功能
+
+锁屏实现使用 `com.apple.wallpaper` 扩展点、私有墙纸协议和远程图层上下文。系统升级可能影响兼容性；它只负责背景渲染，密码输入与身份验证仍由系统处理。
+
+菜单栏提供「锁屏时自动启用动画」和「恢复原锁屏」。当前自动模式会在锁定时临时切换桌面墙纸提供方，并在解锁后尝试恢复；它也需要真实锁屏验证。
+
+也可手动测试 Idle 一侧的配置：
+
+```sh
+# 查看扩展注册与墙纸提供方
+./macos/lockscreen/scripts/shittim-lockscreen.sh status
+
+# 发布场景、注册扩展、修改 Idle 配置并重载 WallpaperAgent
+./macos/lockscreen/scripts/shittim-lockscreen.sh enable night_3
+
+# 随后按 Control + Command + Q 锁定屏幕，检查实际效果
+```
+
+恢复原配置：
+
+```sh
+./macos/lockscreen/scripts/shittim-lockscreen.sh disable
+```
+
+启用脚本会记录本轮修改前的选项。恢复时仅还原仍指向本扩展的条目，避免覆盖后来选择的其他墙纸提供方。再次启用时会先恢复已有记录，再应用新的场景；也可以手动 `disable` 后再 `enable`。
+
+用户配置与恢复记录位于：
+
+```text
+~/Library/Application Support/ShittimLogon/
+  LockScreenExchange/   场景配置、偏好与运行素材
+  StoreBackup/          本轮墙纸选项恢复记录
+```
+
+如果其他动态墙纸软件正在接管锁屏，先关闭其相应功能，避免互相覆盖配置。
+
+## 传统屏保
+
+```sh
+make -C macos install
+
+# 可选：指定场景
+./macos/scripts/shittim-settings.sh scene night_3
+
+# 卸载屏保
+make -C macos uninstall
+```
+
+`.saver` 与墙纸扩展是两条不同的运行路径。安装屏保不等于启用锁屏扩展；锁屏是否运行传统屏保取决于系统版本与设置。
+
+## 场景与渲染检查
+
+可用场景为 `day_1` 至 `day_4`、`night_1` 至 `night_5`。自动模式默认以本地时间 06:00–18:00 为白天，其余为夜晚，从启用的场景中随机选择；可在设置中添加、拆分和调整时段，并为每个时段选择场景；旧版昼夜配置仍可读取。
+
+```sh
+# 列出场景
+./macos/build/render_still --list-scenes
+
+# 渲染静帧；显式指定素材路径，避免受当前工作目录影响
+./macos/build/render_still --assets ./assets --scene night_3 \
+  --out /tmp/shittim-still.png --width 1920 --height 1080
+
+# 比较 GPU 和软件渲染输出
+./macos/build/metal_check ./assets night_3 960 540
+```
+
+实时渲染与静帧共享相机和场景逻辑，按画面比例等比覆盖。核心代码使用 Spine 骨骼层级区分角色与房间，避免将角色同时烘焙进背景并再次实时绘制。
+
+## 目录结构
+
+```text
+macos/
+  src/                 场景引擎、Metal 渲染、时钟和屏保
+    portable/          基于上游 adapter 的可移植逻辑
+  lockscreen/          ExtensionKit 扩展、菜单栏应用、设置与预览
+  scripts/             传统屏保安装、卸载和配置
+  tools/               渲染比对、截图和屏保测试工具
+  third_party/         Spine C++ 运行时源码
+  lib/                 Spine 静态库
+  build/               基础构建产物
+assets/                场景、贴图、字体、音频与缩略图
+```
+
+本地原版参考文件、素材、生成截图与构建输出不纳入 Git。`adapter/` 保留上游原始适配器以保留来源历史，实际 macOS 构建使用 `macos/`。
+
+## 源码包与应用包
+
+GitHub 的源码归档提供 `.zip` 和 `.tar.gz`；均不含游戏素材、原版程序或本地构建输出。下载源码后先准备授权素材，再按上面的步骤构建。
+
+`.app` 产物为 `macos/lockscreen/build/ShittimLockScreen.app`。若下载预编译的应用 ZIP，请将其中的 `.app` 放回同版本源码的 `macos/lockscreen/build/` 目录，并自行准备根目录 `assets/`；当前应用仍依赖源码中的运行脚本，不能独立移动到 `/Applications` 使用。应用采用本地 ad-hoc 签名，未经过 Developer ID 公证。
+
+维护者可执行 `macos/scripts/package-release.sh <版本号>` 生成源码 ZIP、源码 tar.gz 与应用 ZIP。打包脚本只使用已提交的源码，并检查应用签名、排除素材缩略图。
+
+## 排查问题
+
+- **找不到 atlas 或场景加载失败**：确认 `assets/` 内容完整，并向命令传入正确的 `--assets` 路径。
+- **缺少 Spine 静态库**：执行 `make -C macos spine` 后重新构建。
+- **预览正常但锁屏不显示**：先运行 `status`，核对扩展注册和提供方；预览成功只能证明渲染路径可用。
+- **需要恢复原墙纸**：运行 `shittim-lockscreen.sh disable`。恢复失败时保留 `StoreBackup/`，供重试使用。
+
+查看扩展统一日志：
+
+```sh
+log stream --style compact \
+  --predicate 'subsystem == "dev.shittim.logon.lockscreen"'
+```
+
+## 来源与许可
+
+- 上游：[helloyork/shittim-logon · main](https://github.com/helloyork/shittim-logon/tree/main)。本 fork 基于其公开适配代码实现 macOS 平台层，上游公开代码采用 MIT 许可。
+- 本项目自身代码的 MIT 文本见 [LICENSE](LICENSE)。该许可不授予游戏素材、音频或第三方组件的权利。
+- Spine Runtimes 适用其独立许可，见 [SPINE-LICENSE.txt](SPINE-LICENSE.txt) 及 `macos/third_party/spine-cpp/` 内的许可文件；使用前应确认满足其授权要求。
+- 本 fork 的署名和第三方许可范围见 [NOTICE.md](NOTICE.md)。自行导入的字体和素材必须附带其自身许可。
+- Windows 发行程序与游戏素材不受本 fork 的 MIT 许可覆盖；它们及提取数据不随源码或 Release 分发。
+- 锁屏实现参考 WallpaperMachine 的扩展方案；私有协议桥接参考 [kageroumado/phosphene](https://github.com/kageroumado/phosphene)。具体来源声明以代码与随附许可为准。
+
+角色、场景、录音等素材的权利归各自权利人。本 fork 不代表相关游戏开发商、发行商或上游作者的官方产品，也不授予重新打包分发这些素材的权利。

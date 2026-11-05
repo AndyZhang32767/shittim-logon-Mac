@@ -25,3 +25,34 @@ obj/
 .vscode/
 Thumbs.db
 desktop.ini
+
+# macOS build output and local configuration
+.DS_Store
+**/build/
+macos/lib/
+*.o
+*.a
+*.dSYM/
+**/xcuserdata/
+__pycache__/
+*.pyc
+release/
+
+# Local reference materials: not covered by the source MIT license
+assets/
+macos/reference/windows/
+macos/reference/manifest.json
+macos/lockscreen/docs/windows-config/decompiled/
+macos/lockscreen/docs/windows-config/*.gz
+macos/lockscreen/docs/windows-config/strings-*.json
+macos/lockscreen/docs/windows-config/embedded-*
+macos/lockscreen/docs/windows-config/pe-imports.txt
+macos/lockscreen/docs/windows-config/metadata.json
+LICENSE.txt
+NOTICE.txt
+*.MOV
+*.mov
+*.mp3
+
+# Original project icon generated for this fork
+!macos/resources/AppIcon-concept.png
