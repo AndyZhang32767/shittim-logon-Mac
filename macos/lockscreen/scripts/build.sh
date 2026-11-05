@@ -71,13 +71,18 @@ mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources/SettingsPreviews"
 for preview in "$here/resources/settings/"*.png; do
     [[ -f "$preview" ]] && cp "$preview" "$app/Contents/Resources/SettingsPreviews/"
 done
-# Build the icon from the committed source image using macOS system tools.
+# Prefer a locally supplied original icon; public builds use the fork icon.
+icon_source="$root/resources/AppIcon.png"
+if [[ -f "$root/resources/original-local/config-1.png" ]]; then
+    icon_source="$root/resources/original-local/config-1.png"
+fi
+# Build the icon using macOS system tools.
 iconset="$here/build/AppIcon.iconset"
 mkdir -p "$iconset"
 for size in 16 32 128 256 512; do
-    sips -z "$size" "$size" "$root/resources/AppIcon.png" --out "$iconset/icon_${size}x${size}.png" >/dev/null
+    sips -z "$size" "$size" "$icon_source" --out "$iconset/icon_${size}x${size}.png" >/dev/null
     double=$((size * 2))
-    sips -z "$double" "$double" "$root/resources/AppIcon.png" --out "$iconset/icon_${size}x${size}@2x.png" >/dev/null
+    sips -z "$double" "$double" "$icon_source" --out "$iconset/icon_${size}x${size}@2x.png" >/dev/null
 done
 iconutil -c icns "$iconset" -o "$app/Contents/Resources/AppIcon.icns"
 mkdir -p "$app/Contents/Resources/Licenses"

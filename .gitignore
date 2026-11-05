@@ -56,3 +56,6 @@ NOTICE.txt
 
 # Original project icon generated for this fork
 !macos/resources/AppIcon.png
+
+# Locally extracted original icon; not licensed for redistribution
+macos/resources/original-local/
