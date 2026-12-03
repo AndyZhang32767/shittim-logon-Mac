@@ -31,3 +31,9 @@ log show --last 5m --style compact \
 ```
 
 宿主的 `startup operation begin/end` 覆盖启用脚本；扩展的 `startup begin`、`Metal pipelines`、`Room`、`Credential preload` 和 `startup first-frame` 标出后续初始化过程。
+
+## 2026-12-03 真实锁屏复测
+
+安装版直接读取已发布素材，已注册的扩展继续沿用当前注册。透明像素补色改为单次遍历，本机所有素材 PNG 的解码结果逐字节一致。第二阶段角色在首帧提交后预载，若系统先显示认证界面仍可按需加载。
+
+本机 WallpaperMachine 1.17.0 在后台运行时，同一 `day_3` 场景从宿主收到锁屏通知到扩展提交首帧，由约 3.25 秒降至 2.21 秒。该时间来自统一日志。系统实际显示首帧的时刻由系统合成路径决定，日志未测量原生背景在屏幕上可见的时间。

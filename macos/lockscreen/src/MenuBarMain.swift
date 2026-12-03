@@ -43,6 +43,7 @@ final class MenuBarController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let musicReset = NSButton(title: "还原", target: nil, action: nil)
     private var preview: Process?
     private var operation: Process?
+    private var quitPending = false
     private var restorePending = false
     private var activationPending = false
     private var visibilityMonitor: Process?
@@ -57,6 +58,16 @@ final class MenuBarController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         Bundle.main.bundleURL.deletingLastPathComponent().deletingLastPathComponent()
     }
 
+    private var projectRoot: URL {
+        project.deletingLastPathComponent().deletingLastPathComponent()
+    }
+
+    private var controlScript: URL {
+        let source = project.appendingPathComponent("scripts/shittim-lockscreen.sh")
+        if FileManager.default.fileExists(atPath: source.path) { return source }
+        return Bundle.main.resourceURL!.appendingPathComponent("scripts/shittim-lockscreen.sh")
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         let image = NSImage(systemSymbolName: "moon.stars", accessibilityDescription: "Shittim Logon")
         image?.isTemplate = true
@@ -64,6 +75,12 @@ final class MenuBarController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if image == nil { item.button?.title = "SL" }
         item.button?.toolTip = "Shittim Logon"
         installApplicationMenu()
+        NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            let modifiers = event.modifierFlags.intersection([.command, .control, .option, .shift])
+            guard modifiers == .command, event.charactersIgnoringModifiers?.lowercased() == "q" else { return event }
+            self?.quit()
+            return nil
+        }
         menu.delegate = self
         item.menu = menu
         DistributedNotificationCenter.default().addObserver(
@@ -82,6 +99,7 @@ final class MenuBarController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let appItem = NSMenuItem()
         appItem.submenu = NSMenu(title: "Shittim Logon")
         add("设置…", #selector(showSettings), to: appItem.submenu!).keyEquivalent = ","
+        add("退出 Shittim Logon", #selector(quit), to: appItem.submenu!).keyEquivalent = "q"
         appMenu.addItem(appItem)
         NSApp.mainMenu = appMenu
         let editItem = NSMenuItem()
@@ -97,10 +115,13 @@ final class MenuBarController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         (CGSessionCopyCurrentDictionary() as? [String: Any])?["CGSSessionScreenIsLocked"] as? Bool == true
     }
 
-    private var idleJournal: URL {
-        FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(
-            "Library/Application Support/ShittimLogon/StoreBackup/ActiveIdle.plist")
+    private func hasUndoJournal(_ name: String) -> Bool {
+        let url = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(
+            "Library/Application Support/ShittimLogon/StoreBackup/" + name)
+        return FileManager.default.fileExists(atPath: url.path)
     }
+
+    private var hasIdleJournal: Bool { hasUndoJournal("ActiveIdle.plist") }
 
     private var visibilityFile: URL {
         voiceSetting.deletingLastPathComponent().appendingPathComponent("password-field-visible")
@@ -545,7 +566,10 @@ final class MenuBarController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func openLockSettings() { NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.Lock-Screen-Settings.extension")!) }
     @objc private func openConfiguration() { NSWorkspace.shared.open(LockScreenPreferences.file.deletingLastPathComponent()) }
     @objc private func openProjectReadme() { NSWorkspace.shared.open(URL(string: "https://github.com/AndyZhang32767/shittim-logon-Mac")!) }
-    @objc private func openLicenses() { NSWorkspace.shared.selectFile(project.deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("NOTICE.md").path, inFileViewerRootedAtPath: "") }
+    @objc private func openLicenses() {
+        guard let notice = Bundle.main.url(forResource: "NOTICE", withExtension: "md", subdirectory: "Licenses") else { return }
+        NSWorkspace.shared.activateFileViewerSelecting([notice])
+    }
 
     private func buildSubtitleAppearance(in stack: NSStackView) {
         subtitlePreview.wantsLayer = true
@@ -723,7 +747,7 @@ final class MenuBarController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func refreshSettings() {
         enabledSwitch.state = armed ? .on : .off
         enabledSwitch.isEnabled = operation == nil
-        saverSwitch.state = FileManager.default.fileExists(atPath: idleJournal.path) ? .on : .off
+        saverSwitch.state = hasIdleJournal ? .on : .off
         saverSwitch.isEnabled = operation == nil
         loginSwitch.state = SMAppService.mainApp.status == .enabled ? .on : .off
         modePicker.selectItem(at: preferences.automatic ? 0 : 1)
@@ -925,11 +949,11 @@ final class MenuBarController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         toggle.state = armed ? .on : .off
         toggle.isEnabled = operation == nil
         let saver = add("屏幕保护程序使用 Shittim", #selector(toggleSaver), to: menu)
-        saver.state = FileManager.default.fileExists(atPath: idleJournal.path) ? .on : .off
+        saver.state = hasIdleJournal ? .on : .off
         saver.isEnabled = operation == nil
         add("恢复原锁屏", #selector(disable), to: menu).isEnabled = operation == nil
         menu.addItem(.separator())
-        add("退出 Shittim Logon", #selector(quit), to: menu).isEnabled = operation == nil
+        add("退出 Shittim Logon", #selector(quit), to: menu).keyEquivalent = "q"
     }
 
     @discardableResult
@@ -945,9 +969,10 @@ final class MenuBarController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         closePreview()
         let child = Process()
         child.executableURL = Bundle.main.url(forAuxiliaryExecutable: "ShittimPreview")
-        child.arguments = [scene, "--window", "960x540", "--assets",
-                           project.deletingLastPathComponent().deletingLastPathComponent()
-                            .appendingPathComponent("assets").path]
+        let sourceAssets = projectRoot.appendingPathComponent("assets")
+        let publishedAssets = voiceSetting.deletingLastPathComponent().appendingPathComponent("assets")
+        let assets = FileManager.default.fileExists(atPath: sourceAssets.path) ? sourceAssets : publishedAssets
+        child.arguments = [scene, "--window", "960x540", "--assets", assets.path]
         do { try child.run(); preview = child }
         catch { showMessage("无法打开预览", detail: error.localizedDescription) }
     }
@@ -964,8 +989,7 @@ final class MenuBarController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         refreshSettings()
     }
     @objc private func toggleSaver() {
-        let enabled = FileManager.default.fileExists(atPath: idleJournal.path)
-        run(enabled ? ["restore-idle"] : ["enable", scene], success: "", silent: true)
+        run(hasIdleJournal ? ["restore-idle"] : ["enable", scene], success: "", silent: true)
     }
 
     @objc private func disable() {
@@ -976,7 +1000,7 @@ final class MenuBarController: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func screenLocked() {
         if observedPasswordFieldVisible { publishFieldVisibility(true) }
-        guard armed else { return }
+        guard armed, !quitPending else { return }
         if operation != nil { activationPending = true; return }
         if preferences.automatic, !preferences.pool().contains(preferences.automaticSelection ?? "") {
             preferences.drawScene()
@@ -991,6 +1015,7 @@ final class MenuBarController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         observedPasswordFieldVisible = false
         activationPending = false
         publishFieldVisibility(false)
+        guard !quitPending else { return }
         // Prepare the next room after this presentation ends. Both phases of a
         // lock must use the room already shown in the overview.
         if preferences.automatic {
@@ -999,6 +1024,7 @@ final class MenuBarController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             catch { logger.error("Unable to prepare next scene: \(error.localizedDescription)") }
         }
         if operation != nil { restorePending = true; return }
+        guard hasUndoJournal("ActiveDesktopProbe.plist") else { return }
         run(["restore-live"], success: "", silent: true)
     }
 
@@ -1009,7 +1035,7 @@ final class MenuBarController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         logger.notice("startup operation begin: \(action)")
         let child = Process()
         child.executableURL = URL(fileURLWithPath: "/bin/bash")
-        child.arguments = [project.appendingPathComponent("scripts/shittim-lockscreen.sh").path] + args
+        child.arguments = [controlScript.path] + args
         let pipe = Pipe()
         child.standardOutput = pipe
         child.standardError = pipe
@@ -1024,6 +1050,11 @@ final class MenuBarController: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     NSApp.terminate(nil)
                     return
                 }
+                if self?.quitPending == true && !quitOnSuccess {
+                    self?.finishQuit()
+                    return
+                }
+                if quitOnSuccess { self?.quitPending = false }
                 if self?.restorePending == true {
                     self?.restorePending = false
                     if self?.sessionLocked == false { self?.screenUnlocked() }
@@ -1033,12 +1064,24 @@ final class MenuBarController: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     if self?.sessionLocked == true { self?.screenLocked() }
                 }
                 if silent && status == 0 { return }
+                let detail = String(decoding: data, as: UTF8.self)
+                if detail.contains("without an active undo journal") {
+                    self?.showMessage("需要恢复旧墙纸", detail: "请在 Shittim 菜单中选择「恢复原锁屏」。如果旧备份不可用，请在「系统设置 → 墙纸」中重新选择受影响桌面的墙纸。")
+                    return
+                }
+                if detail.contains("WallpaperMachine is selected") {
+                    self?.showMessage("WallpaperMachine 正在提供墙纸", detail: "请在 WallpaperMachine 的「桌面与锁定屏幕」设置中关闭对应的「锁定屏幕」或「屏幕保护程序」选项。")
+                    return
+                }
                 self?.showMessage(status == 0 ? success : "锁屏操作失败",
-                                  detail: status == 0 ? "" : String(decoding: data, as: UTF8.self))
+                                  detail: status == 0 ? "" : detail)
             }
         }
         do { try child.run(); operation = child }
-        catch { showMessage("无法执行锁屏操作", detail: error.localizedDescription) }
+        catch {
+            if quitOnSuccess { quitPending = false }
+            showMessage("无法执行锁屏操作", detail: error.localizedDescription)
+        }
     }
 
     private func showMessage(_ title: String, detail: String) {
@@ -1050,8 +1093,16 @@ final class MenuBarController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc private func quit() {
+        guard !quitPending else { return }
+        quitPending = true
         closePreview()
-        run(["disable"], success: "", silent: true, quitOnSuccess: true)
+        if operation == nil { finishQuit() }
+    }
+
+    private func finishQuit() {
+        restorePending = false
+        activationPending = false
+        run(["restore-active"], success: "", silent: true, quitOnSuccess: true)
     }
 }
 

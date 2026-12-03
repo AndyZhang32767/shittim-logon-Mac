@@ -8,15 +8,20 @@ ext_id="dev.shittim.logon.lockscreen"
 support="$HOME/Library/Application Support/ShittimLogon"
 exchange="$support/LockScreenExchange"
 store="$HOME/Library/Application Support/com.apple.wallpaper/Store/Index.plist"
-journal="$support/StoreBackup/ActiveIdle.plist"
-desktop_journal="$support/StoreBackup/ActiveDesktopProbe.plist"
+journal_dir="$support/StoreBackup"
+journal="$journal_dir/ActiveIdle.plist"
+desktop_journal="$journal_dir/ActiveDesktopProbe.plist"
 assets_src="$here/../../assets"
+if [[ -x "$here/../MacOS/ShittimLockScreen" ]]; then
+    app="$(cd "$here/../.." && pwd)"
+    assets_src="$exchange/assets"
+fi
 
 scene="${2:-night_1}"
 action="${1:-}"
 case "$action" in
-    enable|enable-live|restore-live|restore-idle|disable|status) ;;
-    *) echo "usage: $0 enable [scene] | enable-live [scene] | restore-live | restore-idle | disable | status" >&2; exit 1 ;;
+    enable|enable-live|restore-live|restore-idle|restore-active|disable|status) ;;
+    *) echo "usage: $0 enable [scene] | enable-live [scene] | restore-live | restore-idle | restore-active | disable | status" >&2; exit 1 ;;
 esac
 
 version=$(sw_vers -productVersion)
@@ -29,6 +34,17 @@ edit_store() {
     python3 "$here/scripts/wallpaper-store.py" "$1" "$store" "$journal"
 }
 
+# WallpaperMachine renders its desktop in separate windows. Its native Desktop
+# choice can remain after disabling its experimental lock screen.
+activate_selection() {
+    local options=(--field "$field")
+    if [[ "$field" == Desktop ]] &&
+       [[ "$(/usr/bin/defaults read app.wallpapermachine WallpaperMachineAnimateLockScreen 2>/dev/null)" == 0 ]]; then
+        options+=(--allow-wallpaper-machine-desktop)
+    fi
+    python3 "$here/scripts/wallpaper-store.py" "$1" "$store" "$journal" "${options[@]}"
+}
+
 if [[ "$action" == status ]]; then
     if registration=$(/usr/bin/pluginkit -m -A -D -v -i "$ext_id"); then
         echo "extension registered: ${registration:-none}"
@@ -36,7 +52,13 @@ if [[ "$action" == status ]]; then
         echo "extension registered: unavailable"
     fi
     echo "exchange config:      $(ls "$exchange/configuration.json" 2>/dev/null || echo none)"
-    echo "log:                  $exchange/extension.log"
+    echo "log subsystem:        $ext_id"
+    if pgrep -x WallpaperMachine >/dev/null; then
+        echo "WallpaperMachine:     running"
+    else
+        echo "WallpaperMachine:     not running"
+    fi
+    echo "WallpaperMachine lock screen: $(/usr/bin/defaults read app.wallpapermachine WallpaperMachineAnimateLockScreen 2>/dev/null || echo unknown)"
     edit_store status
     python3 "$here/scripts/wallpaper-store.py" status "$store" "$desktop_journal" --field Desktop
     exit 0
@@ -74,7 +96,17 @@ if [[ "$action" == restore-idle ]]; then
     exit 0
 fi
 
+if [[ "$action" == restore-active ]]; then
+    if [[ -f "$desktop_journal" ]]; then restore_selection Desktop "$desktop_journal"; fi
+    if [[ -f "$journal" ]]; then restore_selection Idle "$journal"; fi
+    exit 0
+fi
+
 if [[ "$action" == disable ]]; then
+    if [[ -f "$journal_dir/Index.plist" ]]; then
+        python3 "$here/scripts/wallpaper-store.py" recover-legacy "$store" "$desktop_journal" --field Desktop
+        python3 "$here/scripts/wallpaper-store.py" recover-legacy "$store" "$journal" --field Idle
+    fi
     restore_selection Desktop "$desktop_journal"
     restore_selection Idle "$journal"
     /usr/bin/pluginkit -e ignore -i "$ext_id"
@@ -89,13 +121,14 @@ esac
 field=Idle
 if [[ "$action" == enable-live ]]; then
     field=Desktop
-    journal="$support/StoreBackup/ActiveDesktopProbe.plist"
+    journal="$desktop_journal"
 fi
 if [[ -f "$journal" ]]; then
     # A previous unlock/reload may have been interrupted. Finish its recovery
     # before recording a fresh activation, rather than permanently blocking it.
     restore_selection "$field" "$journal"
 fi
+activate_selection check-enable
 if [[ ! -d "$app" || ! -d "$assets_src" ]]; then
     echo "missing app or assets; run scripts/build.sh and check $assets_src" >&2
     exit 1
@@ -103,20 +136,24 @@ fi
 
 echo "==> 1/4 publish configuration ($scene)"
 mkdir -p "$exchange/assets"
-for f in "$assets_src"/*.atlas "$assets_src"/*.skel "$assets_src"/*.png "$assets_src"/bgm*.mp3 \
-         "$assets_src"/subtitle-font.ttf "$assets_src"/subtitle-font-license.txt; do
-    [[ -f "$f" ]] || continue
-    dest="$exchange/assets/${f##*/}"
-    if ! cmp -s "$f" "$dest"; then
-        cp "$f" "$dest"
+if [[ ! "$assets_src" -ef "$exchange/assets" ]]; then
+    for f in "$assets_src"/*.atlas "$assets_src"/*.skel "$assets_src"/*.png "$assets_src"/bgm*.mp3 \
+             "$assets_src"/subtitle-font.ttf "$assets_src"/subtitle-font-license.txt; do
+        [[ -f "$f" ]] || continue
+        dest="$exchange/assets/${f##*/}"
+        if ! cmp -s "$f" "$dest"; then
+            cp "$f" "$dest"
+        fi
+    done
+    if [[ -d "$assets_src/voice" ]]; then
+        mkdir -p "$exchange/assets/voice"
+        for voice in "$assets_src"/voice/*.mp3; do
+            [[ -f "$voice" ]] || continue
+            dest="$exchange/assets/voice/${voice##*/}"
+            if ! cmp -s "$voice" "$dest"; then cp "$voice" "$dest"; fi
+        done
     fi
-done
-for voice in "$assets_src"/voice/*.mp3; do
-    [[ -f "$voice" ]] || continue
-    mkdir -p "$exchange/assets/voice"
-    dest="$exchange/assets/voice/${voice##*/}"
-    if ! cmp -s "$voice" "$dest"; then cp "$voice" "$dest"; fi
-done
+fi
 python3 - "$exchange/configuration.json" "$scene" <<'PYCONFIG'
 import json, os, sys, tempfile, uuid
 out, scene = sys.argv[1:]
@@ -131,18 +168,25 @@ os.replace(f.name, out)
 PYCONFIG
 
 echo "==> 2/4 register the extension"
-lsregister=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
-"$lsregister" -f "$app"
-/usr/bin/pluginkit -a "$app/Contents/Extensions/ShittimWallpaper.appex"
-/usr/bin/pluginkit -e use -i "$ext_id"
-registration=$(/usr/bin/pluginkit -m -A -D -v -i "$ext_id")
-if ! printf '%s\n' "$registration" | grep -F "$ext_id"; then
-    echo "extension registration could not be confirmed; store left unchanged" >&2
-    exit 1
+appex="$app/Contents/Extensions/ShittimWallpaper.appex"
+registered_here() {
+    local registration
+    registration=$(/usr/bin/pluginkit -m -D -v -i "$ext_id") || return 1
+    printf '%s\n' "$registration" | grep -F "$appex"
+}
+if ! registered_here; then
+    lsregister=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
+    "$lsregister" -f "$app"
+    /usr/bin/pluginkit -a "$appex"
+    /usr/bin/pluginkit -e use -i "$ext_id"
+    if ! registered_here; then
+        echo "extension registration could not be confirmed; store left unchanged" >&2
+        exit 1
+    fi
 fi
 
 echo "==> 3/4 point the lock screen at our extension"
-python3 "$here/scripts/wallpaper-store.py" enable "$store" "$journal" --field "$field"
+activate_selection enable
 
 echo "==> 4/4 reload WallpaperAgent"
 "$here/scripts/reload-wallpaper-agent.sh"

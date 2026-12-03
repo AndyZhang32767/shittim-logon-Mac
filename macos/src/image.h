@@ -92,22 +92,21 @@ inline void unpremultiplyFloatToStraight(const float *src, uint8_t *dst, size_t 
 }
 
 // Fill fully transparent RGB from the nearest pixels that carry colour, so bilinear
-// sampling across an edge never picks up black. One dilation pass per call; a few are
-// enough for the one-pixel padding these atlases have.
+// sampling across an edge never picks up black. Only fully transparent RGB is
+// changed, so the nontransparent neighbors remain valid sources throughout.
 inline void bleedTransparent(std::vector<uint8_t> &rgba, int w, int h) {
-	std::vector<uint8_t> src = rgba;
-	auto hasColor = [&](int x, int y) { return src[((size_t)y * w + x) * 4 + 3] != 0; };
 	for (int y = 0; y < h; y++) {
 		for (int x = 0; x < w; x++) {
 			const size_t o = ((size_t)y * w + x) * 4;
-			if (src[o + 3] != 0) continue;
+			if (rgba[o + 3] != 0) continue;
 			int sum[3] = {0, 0, 0}, n = 0;
 			for (int dy = -1; dy <= 1; dy++) {
 				for (int dx = -1; dx <= 1; dx++) {
 					const int nx = x + dx, ny = y + dy;
-					if (nx < 0 || ny < 0 || nx >= w || ny >= h || !hasColor(nx, ny)) continue;
+					if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
 					const size_t no = ((size_t)ny * w + nx) * 4;
-					sum[0] += src[no]; sum[1] += src[no + 1]; sum[2] += src[no + 2];
+					if (rgba[no + 3] == 0) continue;
+					sum[0] += rgba[no]; sum[1] += rgba[no + 1]; sum[2] += rgba[no + 2];
 					n++;
 				}
 			}
@@ -167,7 +166,7 @@ inline Image loadPng(const std::string &path) {
 
 	detail::unpremultiplyFloatToStraight(premul.data(), img.rgba.data(), w * h);
 	// Three dilation passes cover the one-pixel padding these atlases carry.
-	for (int pass = 0; pass < 3; pass++) detail::bleedTransparent(img.rgba, (int)w, (int)h);
+	detail::bleedTransparent(img.rgba, (int)w, (int)h);
 
 	return img;
 }

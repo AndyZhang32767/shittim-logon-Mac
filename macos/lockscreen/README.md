@@ -53,10 +53,13 @@ cd macos/lockscreen
 
 每次启用都会记录当前锁屏选项（`StoreBackup/ActiveIdle.plist`）。停用时只恢复仍指向
 本扩展的条目；桌面设置和后来切换到其他提供方的条目会保留。更换场景前先停用。
-历史整份备份 `StoreBackup/Index.plist` 不再参与自动恢复。
+手动选择「恢复原锁屏」时，如果当前恢复记录缺失，可从历史备份
+`StoreBackup/Index.plist` 找回仍由 Shittim 提供的条目。之后切换过的墙纸选择会保留。
 
-若 `status` 显示 WallpaperMachine 在接管锁屏，先关闭它的锁屏动画，再试启用。
-锁屏验证后可查看 `~/Library/Application Support/ShittimLogon/LockScreenExchange/extension.log`。
+WallpaperMachine 1.17.0 通过独立窗口播放桌面动画。它的实验性「锁定屏幕」关闭时，
+Shittim 的锁屏自动模式可临时接管原生 `Desktop` 选择，解锁后恢复。WallpaperMachine
+作为屏保提供方时仍保有 `Idle` 选择。
+锁屏验证时可用 `log stream --predicate 'subsystem == "dev.shittim.logon.lockscreen"'` 查看统一日志。
 
 ## 分辨率处理
 

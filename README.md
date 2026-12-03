@@ -88,7 +88,7 @@ open ./macos/lockscreen/build/ShittimLockScreen.app
 
 从菜单打开「设置…」（⌘,）或「实时预览」。设置按照原版配置程序的页面结构重写，包含场景、声音、显示与登录、系统、关于五个主栏目，以及时段编辑、字幕外观、高级设置、疑难解答四个详情页。可拖动 24 小时时段条、选择场景、为时段导入音乐，并调整字幕外观和帧率。详见[原版分析与移植说明](macos/lockscreen/docs/windows-config/README.md)。
 
-**请保留当前目录布局，并从构建目录运行应用。** 当前菜单栏应用通过相对位置查找项目脚本和 `assets/`，尚未打包为可独立移动到 `/Applications` 的发行版。
+从构建目录运行时，应用会读取仓库内的 `assets/`。也可以将构建后的应用安装到 `/Applications`。安装后，应用从 `~/Library/Application Support/ShittimLogon/LockScreenExchange/assets/` 读取本地素材。
 
 ### 3. 实验性锁屏功能
 
@@ -124,7 +124,9 @@ open ./macos/lockscreen/build/ShittimLockScreen.app
   StoreBackup/          本轮墙纸选项恢复记录
 ```
 
-如果其他动态墙纸软件正在接管锁屏，先关闭其相应功能，避免互相覆盖配置。
+与 WallpaperMachine 1.17.0 一起使用时，可继续播放它的桌面动画，并关闭它的实验性「锁定屏幕」开关。Shittim 仅在锁定期间接管 macOS 的原生墙纸选择，解锁后恢复原选择。可用 `status` 查看墙纸提供方、WallpaperMachine 锁屏开关及恢复记录。
+
+在 Shittim 的设置窗口或菜单栏菜单中，按 Command + Q 可退出。退出前会恢复有记录的 Shittim 墙纸切换。若 `status` 提示仍有条目指向 Shittim 且缺少恢复记录，可选「恢复原锁屏」从历史备份找回原墙纸。历史备份不可用时，可在「系统设置 → 墙纸」为受影响的桌面重新选择墙纸。
 
 ## 传统屏保
 
@@ -179,9 +181,9 @@ assets/                场景、贴图、字体、音频与缩略图
 
 GitHub 的源码归档提供 `.zip` 和 `.tar.gz`；均不含游戏素材、原版程序或本地构建输出。下载源码后先准备授权素材，再按上面的步骤构建。
 
-`.app` 产物为 `macos/lockscreen/build/ShittimLockScreen.app`。若下载预编译的应用 ZIP，请将其中的 `.app` 放回同版本源码的 `macos/lockscreen/build/` 目录，并自行准备根目录 `assets/`；当前应用仍依赖源码中的运行脚本，不能独立移动到 `/Applications` 使用。应用采用本地 ad-hoc 签名，未经过 Developer ID 公证。
+`.app` 产物为 `macos/lockscreen/build/ShittimLockScreen.app`。当前构建内含运行脚本，可放回源码的构建目录，也可安装到 `/Applications`，并在上文对应路径准备本地素材。旧版 ZIP 若缺少内置脚本，请放回同版本源码的构建目录。应用采用本地 ad-hoc 签名，未经过 Developer ID 公证。
 
-维护者可执行 `macos/scripts/package-release.sh <版本号>` 生成源码 ZIP、源码 tar.gz 与应用 ZIP。打包脚本只使用已提交的源码，并检查应用签名、排除素材缩略图。
+维护者可执行 `macos/scripts/package-release.sh <版本号> [源码引用]` 生成源码 ZIP、源码 tar.gz 与应用 ZIP。源码默认来自 Git 的 HEAD，也可指定与构建对应的 Git 快照。打包时会检查应用签名并排除素材缩略图。
 
 ## 排查问题
 

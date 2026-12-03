@@ -83,6 +83,9 @@ for size in 16 32 128 256 512; do
 done
 iconutil -c icns "$iconset" -o "$app/Contents/Resources/AppIcon.icns"
 mkdir -p "$app/Contents/Resources/Licenses"
+mkdir -p "$app/Contents/Resources/scripts"
+cp scripts/shittim-lockscreen.sh scripts/wallpaper-store.py scripts/reload-wallpaper-agent.sh \
+    "$app/Contents/Resources/scripts/"
 for notice in LICENSE NOTICE.md SPINE-LICENSE.txt; do
     cp "$root/../$notice" "$app/Contents/Resources/Licenses/"
 done

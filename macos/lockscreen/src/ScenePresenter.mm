@@ -91,9 +91,6 @@ spine::SpineExtension *spine::getDefaultExtension() { return new sl::FileExtensi
 		return nil;
 	}
 
-    const CFTimeInterval credentialStart = CACurrentMediaTime();
-    [self prepareCredentialCharacter];
-    logStartup(@"Credential preload", credentialStart);
 	_lastTime = CACurrentMediaTime();
     _flashTime = -1;
 	return self;
@@ -303,6 +300,15 @@ spine::SpineExtension *spine::getDefaultExtension() { return new sl::FileExtensi
             if (NSThread.isMainThread) handler();
             else dispatch_async(dispatch_get_main_queue(), handler);
         }
+        // Let WallpaperAgent attach the overview before preparing phase two.
+        __weak ShittimScenePresenter *weakSelf = self;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            ShittimScenePresenter *presenter = weakSelf;
+            if (!presenter || presenter->_stopped || presenter->_credential) return;
+            const CFTimeInterval credentialStart = CACurrentMediaTime();
+            [presenter prepareCredentialCharacter];
+            logStartup(@"Credential preload", credentialStart);
+        });
 	}
 	return YES;
 }

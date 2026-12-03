@@ -18,6 +18,61 @@ def selection(provider, config=b"original"):
 
 
 class RecoveryTests(unittest.TestCase):
+    def test_legacy_recovery_limits_changes_to_orphans_in_the_requested_field(self):
+        with tempfile.TemporaryDirectory() as directory, contextlib.redirect_stdout(io.StringIO()):
+            base = Path(directory)
+            path = base / "store.plist"
+            journal = base / "undo.plist"
+            original = selection(store.WALLPAPER_MACHINE)
+            shittim = selection(store.PROVIDER)
+            later = selection("later")
+            (base / "Index.plist").write_bytes(plistlib.dumps({"SystemDefault": {"Desktop": original}}))
+            root = {"SystemDefault": {"Desktop": shittim, "Idle": later},
+                    "Displays": {"inherited": {"Desktop": shittim}, "changed": {"Desktop": later}}}
+            path.write_bytes(plistlib.dumps(root))
+            store.run("recover-legacy", path, journal, "Desktop")
+            self.assertEqual(plistlib.loads(path.read_bytes()), root)
+            store.run("restore", path, journal, "Desktop")
+            store.run("finish-restore", path, journal, "Desktop")
+            self.assertEqual(plistlib.loads(path.read_bytes()), {
+                "SystemDefault": {"Desktop": original, "Idle": later},
+                "Displays": {"inherited": {"Desktop": original}, "changed": {"Desktop": later}}})
+            self.assertFalse(journal.exists())
+
+    def test_wallpaper_machine_blocks_only_the_selected_field(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "store.plist"
+            journal = Path(directory) / "undo.plist"
+            wallpaper_machine = selection(store.WALLPAPER_MACHINE)
+            before = plistlib.dumps({"SystemDefault": {
+                "Desktop": wallpaper_machine, "Idle": selection("default")}})
+            path.write_bytes(before)
+            for action in ("check-enable", "enable"):
+                with self.assertRaisesRegex(ValueError, "WallpaperMachine"):
+                    store.run(action, path, journal, "Desktop")
+                self.assertEqual(path.read_bytes(), before)
+                self.assertFalse(journal.exists())
+            with contextlib.redirect_stdout(io.StringIO()):
+                store.run("check-enable", path, journal, "Desktop", allow_wallpaper_machine_desktop=True)
+                store.run("enable", path, journal, "Desktop", allow_wallpaper_machine_desktop=True)
+                self.assertEqual(plistlib.loads(path.read_bytes())["SystemDefault"]["Idle"], selection("default"))
+                store.run("restore", path, journal, "Desktop")
+                store.run("finish-restore", path, journal, "Desktop")
+                self.assertEqual(plistlib.loads(path.read_bytes()), plistlib.loads(before))
+                store.run("enable", path, journal, "Idle")
+            self.assertEqual(plistlib.loads(path.read_bytes())["SystemDefault"]["Desktop"],
+                             wallpaper_machine)
+
+    def test_desktop_compatibility_does_not_override_wallpaper_machine_saver(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "store.plist"
+            journal = Path(directory) / "undo.plist"
+            path.write_bytes(plistlib.dumps({"SystemDefault": {
+                "Idle": selection(store.WALLPAPER_MACHINE)}}))
+            with self.assertRaisesRegex(ValueError, "WallpaperMachine"):
+                store.run("enable", path, journal, "Idle", allow_wallpaper_machine_desktop=True)
+            self.assertFalse(journal.exists())
+
     def test_new_space_display_and_normalized_choice_restore(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "store.plist"
